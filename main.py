@@ -28,9 +28,11 @@ from PySide6.QtCore import (
     QPoint,
     QEasingCurve,
     QPropertyAnimation,
+    QUrl,
+)
+from PySide6.QtNetwork import (
     QNetworkAccessManager,
     QNetworkRequest,
-    QUrl,
 )
 from PySide6.QtGui import (
     QColor,
@@ -61,7 +63,7 @@ from PySide6.QtWidgets import (
 
 
 APP_NAME = "Yandex Dynamic Island"
-CONFIG_PATH = Path(os.getenv("APPDATA", ".")) / "YandexDynamicIsland" / "settings.json"
+CONFIG_PATH = Path(os.getenv("APPDATA") or Path.home() / ".config") / "YandexDynamicIsland" / "settings.json"
 CDP_PORT = 9222
 CDP_LIST_URL = f"http://127.0.0.1:{CDP_PORT}/json/list"
 
@@ -1344,6 +1346,39 @@ def start_yandex_music_with_cdp() -> bool:
         return False
 
 
+DEMO_DURATION = 180.0
+DEMO_LYRICS = [
+    (0.0, "♪"),
+    (2.0, "Это демо-режим Dynamic Island"),
+    (7.0, "Трек, текст и прогресс — локальные"),
+    (12.0, "Нажми на островок, чтобы свернуть"),
+    (17.0, "♪"),
+]
+
+
+def run_demo(island: DynamicIsland) -> None:
+    started = time.time()
+
+    def tick() -> None:
+        island.set_track(
+            Track(
+                title="Demo Track",
+                artist="Demo Artist",
+                duration=DEMO_DURATION,
+                position=(time.time() - started) % DEMO_DURATION,
+                is_playing=True,
+            )
+        )
+
+    tick()
+    island.lyrics = [LyricLine(timestamp=t, text=text) for t, text in DEMO_LYRICS]
+    island.last_lyrics_key = "demo artist|demo track"
+
+    island.demo_timer = QTimer()
+    island.demo_timer.timeout.connect(tick)
+    island.demo_timer.start(500)
+
+
 def main() -> None:
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
@@ -1353,6 +1388,10 @@ def main() -> None:
 
     island = DynamicIsland()
     island.show()
+
+    if "--demo" in sys.argv:
+        run_demo(island)
+        sys.exit(app.exec())
 
     player_thread = QThread()
     player_worker = PlayerWorker()

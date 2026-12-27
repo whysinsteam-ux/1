@@ -1,6 +1,6 @@
 # Yandex Dynamic Island
 
-Небольшой десктопный виджет («динамический остров») в стиле iPhone Dynamic Island для **Яндекс Музыки** на Windows.
+Небольшой десктопный виджет («динамический остров») в стиле iPhone Dynamic Island для **Яндекс Музыки** (Windows и Linux).
 Висит поверх окон, показывает текущий трек, обложку, прогресс и синхронизированный текст песни, позволяет управлять воспроизведением.
 
 ## Возможности
@@ -17,16 +17,19 @@
 
 ## Требования
 
-- Windows 10/11
+- Windows 10/11 или Linux (X11 / XWayland)
 - Python 3.10+ (используется синтаксис `str | None`, `list[...]`)
-- Установленное приложение **Яндекс Музыка** (десктопная версия на Electron)
+- Установленное приложение **Яндекс Музыка** (десктопная версия на Electron — на Windows;
+  на Linux можно подключиться к веб-версии в Chromium/Chrome с портом отладки)
 - Python-зависимости:
 
 ```bash
-pip install PySide6 requests websocket-client
+pip install -r requirements.txt
 ```
 
 ## Запуск
+
+### Windows
 
 ```bash
 python main.py
@@ -41,6 +44,31 @@ python main.py
 ```bash
 "Яндекс Музыка.exe" --remote-debugging-port=9222
 ```
+
+### Linux
+
+Посмотреть виджет без Яндекс Музыки можно в демо-режиме (локальный трек, текст и прогресс):
+
+```bash
+python main.py --demo
+```
+
+На Wayland позиционирование и перетаскивание окон ограничены композитором — запускайте через XWayland:
+
+```bash
+QT_QPA_PLATFORM=xcb python main.py --demo
+```
+
+Чтобы подключиться к настоящему плееру, откройте веб-версию Яндекс Музыки в Chromium/Chrome с портом отладки
+(лучше в отдельном профиле, чтобы не открывать отладку в основном браузере):
+
+```bash
+chromium --remote-debugging-port=9222 --user-data-dir=/tmp/yandex-music-cdp https://music.yandex.ru
+python main.py
+```
+
+Настройки на Linux хранятся в `~/.config/YandexDynamicIsland/settings.json`
+(на Windows — в `%APPDATA%\YandexDynamicIsland\settings.json`).
 
 ## Управление
 
