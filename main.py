@@ -10,7 +10,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, replace
 from pathlib import Path
 from typing import Any
 
@@ -35,10 +35,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import (
     QColor,
     QCursor,
-    QFont,
-    QIcon,
     QPainter,
-    QPainterPath,
     QPen,
     QPixmap,
 )
@@ -151,30 +148,34 @@ def parse_lyrics(text: str) -> list[LyricLine]:
     if not text:
         return result
 
-    pattern = re.compile(r"\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.*)")
+    pattern = re.compile(r"\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]")
 
-    for line in text.splitlines():
-        match = pattern.match(line.strip())
-        if not match:
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        stamps = list(pattern.finditer(line))
+        if not stamps:
             continue
 
-        minutes = int(match.group(1))
-        seconds = int(match.group(2))
-        fraction = match.group(3) or "0"
+        lyric_text = line[stamps[-1].end():].strip()
 
-        if len(fraction) == 1:
-            milliseconds = int(fraction) * 100
-        elif len(fraction) == 2:
-            milliseconds = int(fraction) * 10
-        else:
-            milliseconds = int(fraction[:3])
+        for match in stamps:
+            minutes = int(match.group(1))
+            seconds = int(match.group(2))
+            fraction = match.group(3) or "0"
 
-        result.append(
-            LyricLine(
-                timestamp=minutes * 60 + seconds + milliseconds / 1000,
-                text=match.group(4).strip(),
+            if len(fraction) == 1:
+                milliseconds = int(fraction) * 100
+            elif len(fraction) == 2:
+                milliseconds = int(fraction) * 10
+            else:
+                milliseconds = int(fraction[:3])
+
+            result.append(
+                LyricLine(
+                    timestamp=minutes * 60 + seconds + milliseconds / 1000,
+                    text=lyric_text,
+                )
             )
-        )
 
     result.sort(key=lambda item: item.timestamp)
     return result
@@ -749,6 +750,8 @@ class SettingsDialog(QDialog):
 # ============================================================
 
 class DynamicIsland(QWidget):
+    lyrics_requested = Signal(str, str)
+
     def __init__(self) -> None:
         super().__init__()
 
@@ -1146,14 +1149,14 @@ class DynamicIsland(QWidget):
 
     def request_lyrics(self, track: Track) -> None:
         self.lyrics = []
-        self.last_lyrics_key = ""
+        self.last_lyrics_key = f"{track.artist}|{track.title}".lower()
         self.lyrics_label.clear()
-
-        if hasattr(self, "lyrics_worker"):
-            self.lyrics_worker.find_lyrics(track.title, track.artist)
+        self.lyrics_requested.emit(track.title, track.artist)
 
     def update_lyrics(self, key: str, lyrics: list[LyricLine]) -> None:
-        self.last_lyrics_key = key
+        if key != self.last_lyrics_key:
+            return
+
         self.lyrics = lyrics
 
         if self.expanded:
@@ -1197,6 +1200,9 @@ class DynamicIsland(QWidget):
 
     def cover_downloaded(self, reply: Any) -> None:
         try:
+            if reply.request().url().toString() != self.current_cover_url:
+                return
+
             if reply.error():
                 self.cover_label.setPixmap(default_cover())
                 return
@@ -1265,7 +1271,7 @@ class DynamicIsland(QWidget):
             self.toggle_expanded()
 
     def open_settings(self) -> None:
-        dialog = SettingsDialog(self.settings, self)
+        dialog = SettingsDialog(replace(self.settings), self)
 
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.settings = dialog.get_settings()
@@ -1366,6 +1372,7 @@ def main() -> None:
     lyrics_worker = LyricsWorker()
 
     lyrics_worker.moveToThread(lyrics_thread)
+    island.lyrics_requested.connect(lyrics_worker.find_lyrics)
     lyrics_worker.lyrics_ready.connect(
         lambda key, lyrics: island.update_lyrics(key, lyrics)
     )
@@ -1375,6 +1382,9 @@ def main() -> None:
 
     island.lyrics_worker = lyrics_worker
     island.lyrics_thread = lyrics_thread
+
+    if not player_worker.client.find_target():
+        start_yandex_music_with_cdp()
 
     player_thread.start()
     lyrics_thread.start()
